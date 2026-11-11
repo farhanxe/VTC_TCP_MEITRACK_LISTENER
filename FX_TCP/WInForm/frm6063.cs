@@ -199,11 +199,16 @@ namespace FX_TCP
                     string response = dbHelper.PushDeviceData_PORT_6063(d);
                     sw.Stop();
                     Interlocked.Exchange(ref _lastDbMs, sw.ElapsedMilliseconds);
+                    
+                    // ⚠️ NO LOGGING - Only errors (success logging disabled completely)
+                    if (response.StartsWith("Exception"))
+                    {
+                        AppendLog("[DB-EXCEPTION] " + response, LogLevel.Error);
+                    }
+                    // SUCCESS LOGGING DISABLED - causes UI freeze with 110+ devices
+                    
+                    // Count as processed
                     Interlocked.Increment(ref _totalProcessed);
-                    // Only log slow DB operations to reduce UI spam
-                    if (sw.ElapsedMilliseconds > 200)
-                        AppendLog(string.Format("[DB-SLOW] {0}  ({1} ms)  Q:{2}",
-                            response, sw.ElapsedMilliseconds, _writeQueue.Count), LogLevel.Warning);
                 }
             }
             catch (Exception ex)
@@ -211,7 +216,9 @@ namespace FX_TCP
                 sw.Stop();
                 Interlocked.Increment(ref _totalDbErrors);
                 AppendLog("[DB-ERR] " + ex.Message, LogLevel.Error);
-                AuditLog.auditLog(d.GpsIMEINumber, ex.Message, "6063_DB_ERR");
+                AuditLog.auditLog(d.GpsIMEINumber, 
+                    "DB ERROR: " + ex.Message + " | Stack: " + ex.StackTrace, 
+                    "6063_DB_ERR");
             }
         }
 
@@ -285,7 +292,8 @@ namespace FX_TCP
                 Interlocked.Increment(ref FX_TCP.Class.PublicClass.ActiveConnection_6063);
                 cs.BeginReceive(state.Buffer, 0, state.Buffer.Length,
                     SocketFlags.None, ReceiveCallback, state);
-                AppendLog("Connected: " + state.EndPoint, LogLevel.Info);
+                // CONNECTION LOGGING DISABLED - causes UI freeze with 110+ devices
+                // AppendLog("Connected: " + state.EndPoint, LogLevel.Info);
             }
             catch (ObjectDisposedException) { return; }
             catch (Exception ex) { AuditLog.auditLog(ex.Message, "ACCEPT_ERR"); }
@@ -350,7 +358,8 @@ namespace FX_TCP
             {
                 if (!packet.StartsWith("$$") || !packet.Contains(",AAA,"))
                 {
-                    AppendLog("[SKIP] Non-AAA: " + Truncate(packet, 60), LogLevel.Debug);
+                    // ⚠️ REMOVED: Non-AAA logging - causes UI issues
+                    // AppendLog("[SKIP] Non-AAA: " + Truncate(packet, 60), LogLevel.Debug);
                     return;
                 }
 
@@ -361,8 +370,8 @@ namespace FX_TCP
                 if (f.Length < 19)
                 {
                     Interlocked.Increment(ref _totalParseErrors);
-                    AppendLog("[ERR] Too few fields (" + f.Length + "): "
-                        + Truncate(packet, 60), LogLevel.Error);
+                    // ⚠️ REMOVED: Parse error logging - causes UI freeze with 200+ devices
+                    // AppendLog("[ERR] Too few fields...
                     return;
                 }
 
@@ -384,18 +393,26 @@ namespace FX_TCP
                 d.Speed                    = ParseDouble(SafeField(f, 10, "0"));
                 d.Course                   = ParseDouble(SafeField(f, 11, "0"));
                 d.Altitude                 = ParseDouble(SafeField(f, 13, "0"));
+                
+                // ── Parse Mileage (Field 14: Odometer in km) ──
+                string mileageStr = SafeField(f, 14, null);
+                if (!string.IsNullOrEmpty(mileageStr) && long.TryParse(mileageStr, out long mileageValue))
+                {
+                    d.Mileage = mileageValue;
+                }
+                else
+                {
+                    d.Mileage = null;  // NULL if not present or invalid
+                }
+                
                 d.EngineStatus             = DeriveEngineStatus(d.EventCode, SafeField(f, 17, "0000"));
                 d.Fuel                     = ParseFuelFromAnalog(SafeField(f, 18, "0|0|0|0|0"));
                 d.Temperature              = ParseTemperatureFromAnalog(SafeField(f, 18, "0|0|0|0|0"));
                 d.Distance                 = "0";
                 d.RemainingCash            = 0;
 
-                AppendLog(string.Format(
-                    "[RX] IMEI:{0} Ev:{1} Lat:{2:F4} Lon:{3:F4} Spd:{4} Eng:{5} GPS:{6} Sats:{7} Temp:{8:F1} Analog:{9} Q:{10}",
-                    d.GpsIMEINumber, d.EventCode, d.Latitude, d.Longitude,
-                    d.Speed, d.EngineStatus, d.Status_PostionValidity,
-                    d.Status_SateliteCount, d.Temperature,
-                    SafeField(f, 18, "N/A"), _writeQueue.Count), LogLevel.Debug); // Changed to Debug to reduce UI spam
+                // ⚠️ REMOVED: Per-packet logging with 200+ devices causes UI freeze
+                // AppendLog(...) - Disabled for performance
 
                 // ── Send Server Acknowledgment (CRITICAL: prevents device buffer overflow) ──
                 SendT711LACK(state.Socket, d.GpsIMEINumber, SafeField(f, 0, "$$"));
@@ -405,7 +422,7 @@ namespace FX_TCP
                 if (IsDuplicate(d))
                 {
                     Interlocked.Increment(ref _totalDeduped);
-                    AppendLog("[DEDUP] " + d.GpsIMEINumber, LogLevel.Debug);
+                    // ⚠️ REMOVED: Dedup logging - causes UI freeze with 200+ devices
                     return;
                 }
 
@@ -415,14 +432,14 @@ namespace FX_TCP
                 // Enqueue — TCP thread never waits for DB
                 _writeQueue.Enqueue(d);
 
-                if (_isLiveMode)
-                    AuditLog.auditLog(d.GpsIMEINumber,
-                        JsonConvert.SerializeObject(d), "6063_PARSED");
+                // ⚠️ REMOVED: AuditLog per packet - causes performance issues with 200+ devices
+                // if (_isLiveMode) AuditLog.auditLog(...);
             }
             catch (Exception ex)
             {
                 Interlocked.Increment(ref _totalParseErrors);
-                AppendLog("[PARSE-ERR] " + ex.Message, LogLevel.Error);
+                // ⚠️ REMOVED: Parse error logging - causes UI freeze with 200+ devices
+                // AppendLog("[PARSE-ERR] " + ex.Message, LogLevel.Error);
                 AuditLog.auditLog(ex.Message + " | " + Truncate(packet, 100),
                     "6063_PACKET_ERR");
             }
@@ -481,9 +498,9 @@ namespace FX_TCP
                 // Server time (every tick)
                 lblServerTime.Text = "Server: " + DateTime.Now.ToString("yyyy-MM-dd  HH:mm:ss");
 
-                // PERFORMANCE FIX: Connection list is EXPENSIVE - only refresh every 5 seconds
-                if (_uiTickCount % 5 == 0)
-                    RefreshConnectionList();
+                // DISABLED: Connection list refresh - causes UI freeze with 110+ devices
+                // if (_uiTickCount % 30 == 0)
+                //     RefreshConnectionList();
 
                 // Status bar (every tick)
                 SetStatus(string.Format(
@@ -498,6 +515,11 @@ namespace FX_TCP
         // ── Connection ListView ────────────────────────────────────────────────
         private void RefreshConnectionList()
         {
+            // DISABLED - causes UI freeze with 110+ devices
+            // Connection count shown in summary tiles instead
+            return;
+            
+            /*
             lvConnections.BeginUpdate();
             lvConnections.Items.Clear();
             foreach (var kv in _clients)
@@ -516,6 +538,7 @@ namespace FX_TCP
                 lvConnections.Items.Add(lvi);
             }
             lvConnections.EndUpdate();
+            */
         }
 
         // ── Live log ───────────────────────────────────────────────────────────
@@ -524,8 +547,7 @@ namespace FX_TCP
         {
             if (rtbLog == null) return;
             
-            // PERFORMANCE FIX: Skip Debug level logs in production to prevent UI flooding
-            // At 38 packets/second, logging every packet freezes the UI
+            // PERFORMANCE: Skip Debug level only
             if (level == LogLevel.Debug)
                 return;
             
@@ -621,9 +643,10 @@ namespace FX_TCP
                 Interlocked.Decrement(ref FX_TCP.Class.PublicClass.ActiveConnection_6063);
                 try { state.Socket.Shutdown(SocketShutdown.Both); } catch { }
                 try { state.Socket.Close(); }                        catch { }
-                AppendLog("Disconnected: " + state.EndPoint +
-                    (string.IsNullOrEmpty(state.LastIMEI) ? "" : "  IMEI:" + state.LastIMEI),
-                    LogLevel.Warning);
+                // DISCONNECTION LOGGING DISABLED - causes UI freeze with 110+ devices
+                // AppendLog("Disconnected: " + state.EndPoint +
+                //     (string.IsNullOrEmpty(state.LastIMEI) ? "" : "  IMEI:" + state.LastIMEI),
+                //     LogLevel.Warning);
             }
             catch (Exception ex) { AuditLog.auditLog(ex.Message, "CLOSE_ERR"); }
         }

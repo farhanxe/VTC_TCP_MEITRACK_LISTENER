@@ -288,6 +288,7 @@ namespace FX_TCP
             this.grpConnections.ForeColor   = System.Drawing.Color.Silver;
             this.grpConnections.Font        = new System.Drawing.Font("Segoe UI", 8.5F, System.Drawing.FontStyle.Bold);
             this.grpConnections.BackColor   = System.Drawing.Color.FromArgb(22, 22, 34);
+            this.grpConnections.Visible     = false;  // ⚠️ HIDDEN - causes UI freeze with 110+ devices
 
             this.lvConnections.Dock         = System.Windows.Forms.DockStyle.Fill;
             this.lvConnections.View         = System.Windows.Forms.View.Details;
@@ -298,6 +299,7 @@ namespace FX_TCP
             this.lvConnections.Font         = new System.Drawing.Font("Consolas", 8.5F);
             this.lvConnections.BorderStyle  = System.Windows.Forms.BorderStyle.None;
             this.lvConnections.HeaderStyle  = System.Windows.Forms.ColumnHeaderStyle.Nonclickable;
+            this.lvConnections.Visible      = false;  // ⚠️ HIDDEN - causes UI freeze with 110+ devices
 
             this.chIMEI.Text        = "IMEI";           this.chIMEI.Width        = 130;
             this.chEndpoint.Text    = "Endpoint";        this.chEndpoint.Width    = 130;
@@ -316,6 +318,7 @@ namespace FX_TCP
             this.grpLog.ForeColor   = System.Drawing.Color.Silver;
             this.grpLog.Font        = new System.Drawing.Font("Segoe UI", 8.5F, System.Drawing.FontStyle.Bold);
             this.grpLog.BackColor   = System.Drawing.Color.FromArgb(22, 22, 34);
+            this.grpLog.Visible     = false;  // ⚠️ HIDDEN - causes UI freeze with 110+ devices
 
             this.rtbLog.Dock        = System.Windows.Forms.DockStyle.Fill;
             this.rtbLog.BackColor   = System.Drawing.Color.FromArgb(10, 10, 18);
@@ -325,6 +328,7 @@ namespace FX_TCP
             this.rtbLog.ScrollBars  = System.Windows.Forms.RichTextBoxScrollBars.Vertical;
             this.rtbLog.BorderStyle = System.Windows.Forms.BorderStyle.None;
             this.rtbLog.WordWrap    = false;
+            this.rtbLog.Visible     = false;  // ⚠️ HIDDEN - causes UI freeze with 110+ devices
 
             this.grpLog.Controls.Add(this.rtbLog);
             this.splitMain.Panel2.Controls.Add(this.grpLog);

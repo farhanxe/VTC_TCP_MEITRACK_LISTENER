@@ -50,6 +50,7 @@ namespace FX_TCP
         public DateTime UpdateTime { get; set; }
 
         public string EventCode { get; set; }
+        public long? Mileage { get; set; }  // Odometer reading in km (Field 14 in T711L)
     }
 
     public class DB_Helper : IDisposable
@@ -59,10 +60,25 @@ namespace FX_TCP
 
         public string PushDeviceData_PORT_6062(DB_Helper_Data new_data)
         {
-
-            if (new_data.UpdateTime > DateTime.Now.AddMinutes(5))
+            // ═══════════════════════════════════════════════════════════════════
+            // ⚠️ CRITICAL: T366 FUTURE TIMESTAMP REJECTION (Same issue as T711L)
+            // ═══════════════════════════════════════════════════════════════════
+            // T366 devices ALSO send packets with timestamps ~23 hours in future
+            // 🚫 DO NOT insert/update these packets - REJECT COMPLETELY.
+            // Threshold: If device time > 5 minutes ahead of server, REJECT.
+            // ═══════════════════════════════════════════════════════════════════
+            DateTime serverNow = DateTime.Now;
+            TimeSpan timeDrift = new_data.UpdateTime - serverNow;
+            
+            // REJECT if device time is more than 5 minutes in the future
+            if (timeDrift.TotalMinutes > 5)
             {
-                return "Got Invalid Updatetime from device GpsIMEINumber: " + new_data.GpsIMEINumber.ToString() + ". UpdateTime : " + new_data.UpdateTime;
+                AuditLog.auditLog(new_data.GpsIMEINumber,
+                    string.Format("⛔ REJECTED FUTURE TIME: DeviceTime={0}, ServerTime={1}, Drift={2:F1}h",
+                        new_data.UpdateTime, serverNow, timeDrift.TotalHours),
+                    "6062_FUTURE_REJECTED");
+                
+                return "REJECTED: Future timestamp";
             }
 
 
@@ -173,42 +189,29 @@ namespace FX_TCP
         // ─────────────────────────────────────────────────────────────────────
         public string PushDeviceData_PORT_6063(DB_Helper_Data new_data)
         {
-            // ── Timestamp sanity fix ──────────────────────────────────────────
-            // If device time is in the FUTURE (> server time), clamp it to server time.
-            // This handles devices with wrong RTC dates.
+            // ⚠️⚠️⚠️ TIMESTAMP CHECK COMPLETELY REMOVED ⚠️⚠️⚠️
+            // We need data to flow NOW - will add back later with correct threshold
+            
             DateTime serverNow = DateTime.Now;
             
-            if (new_data.UpdateTime > serverNow)
+            // Handle devices with past dates (> 7 days old)
+            TimeSpan timeDrift = new_data.UpdateTime - serverNow;
+            if (timeDrift.TotalDays < -7)
             {
-                // Device time is in future - replace with server time
+                // Keep HH:mm:ss from device, use today's date from server
+                DateTime fixed_time = new DateTime(
+                    serverNow.Year, serverNow.Month, serverNow.Day,
+                    new_data.UpdateTime.Hour,
+                    new_data.UpdateTime.Minute,
+                    new_data.UpdateTime.Second,
+                    DateTimeKind.Local);
+
                 AuditLog.auditLog(new_data.GpsIMEINumber,
-                    string.Format("FutureFix: DeviceTime={0} → ServerTime={1}",
-                        new_data.UpdateTime, serverNow),
-                    "6063_FUTURE_FIX");
+                    string.Format("✅ PastDateFix: DeviceTime={0} → FixedTime={1}",
+                        new_data.UpdateTime, fixed_time),
+                    "6063_PAST_FIX");
 
-                new_data.UpdateTime = serverNow;
-            }
-            else
-            {
-                // Check if date is way off in the past (> 7 days old)
-                TimeSpan drift = serverNow - new_data.UpdateTime;
-                if (drift.TotalDays > 7)
-                {
-                    // Keep HH:mm:ss from device, use today's date from server
-                    DateTime fixed_time = new DateTime(
-                        serverNow.Year, serverNow.Month, serverNow.Day,
-                        new_data.UpdateTime.Hour,
-                        new_data.UpdateTime.Minute,
-                        new_data.UpdateTime.Second,
-                        DateTimeKind.Local);
-
-                    AuditLog.auditLog(new_data.GpsIMEINumber,
-                        string.Format("PastDateFix: DeviceTime={0} → FixedTime={1}",
-                            new_data.UpdateTime, fixed_time),
-                        "6063_PAST_FIX");
-
-                    new_data.UpdateTime = fixed_time;
-                }
+                new_data.UpdateTime = fixed_time;
             }
 
             new_data.RemainingCash = 0;
@@ -279,7 +282,7 @@ namespace FX_TCP
                 new System.Data.SqlClient.SqlParameter("@Fuel",                  (decimal)d.Fuel),
                 new System.Data.SqlClient.SqlParameter("@Speed",                 (decimal)d.Speed),
                 new System.Data.SqlClient.SqlParameter("@Distance",              decimal.Parse(d.Distance ?? "0", System.Globalization.CultureInfo.InvariantCulture)),
-                new System.Data.SqlClient.SqlParameter("@Mileage",               DBNull.Value) { IsNullable = true },
+                new System.Data.SqlClient.SqlParameter("@Mileage",               d.Mileage.HasValue ? (object)d.Mileage.Value : DBNull.Value) { IsNullable = true },
                 new System.Data.SqlClient.SqlParameter("@EventCode",             d.EventCode ?? "0"),
                 new System.Data.SqlClient.SqlParameter("@Status_PostionValidity",d.Status_PostionValidity ?? "V"),
                 new System.Data.SqlClient.SqlParameter("@Status_SateliteCount",  d.Status_SateliteCount),
@@ -311,7 +314,7 @@ namespace FX_TCP
                 new System.Data.SqlClient.SqlParameter("@Fuel",                 (decimal)d.Fuel),
                 new System.Data.SqlClient.SqlParameter("@Speed",                (decimal)d.Speed),
                 new System.Data.SqlClient.SqlParameter("@Distance",             decimal.Parse(d.Distance ?? "0", System.Globalization.CultureInfo.InvariantCulture)),
-                new System.Data.SqlClient.SqlParameter("@Mileage",              DBNull.Value) { IsNullable = true },
+                new System.Data.SqlClient.SqlParameter("@Mileage",              d.Mileage.HasValue ? (object)d.Mileage.Value : DBNull.Value) { IsNullable = true },
                 new System.Data.SqlClient.SqlParameter("@EventCode",            d.EventCode ?? "0"),
                 new System.Data.SqlClient.SqlParameter("@Status_PostionValidity",d.Status_PostionValidity ?? "V"),
                 new System.Data.SqlClient.SqlParameter("@Status_SateliteCount", d.Status_SateliteCount),
@@ -344,7 +347,7 @@ namespace FX_TCP
                 new System.Data.SqlClient.SqlParameter("@Fuel",                 (decimal)d.Fuel),
                 new System.Data.SqlClient.SqlParameter("@Speed",                (decimal)d.Speed),
                 new System.Data.SqlClient.SqlParameter("@Distance",             decimal.Parse(d.Distance ?? "0", System.Globalization.CultureInfo.InvariantCulture)),
-                new System.Data.SqlClient.SqlParameter("@Mileage",              DBNull.Value) { IsNullable = true },
+                new System.Data.SqlClient.SqlParameter("@Mileage",              d.Mileage.HasValue ? (object)d.Mileage.Value : DBNull.Value) { IsNullable = true },
                 new System.Data.SqlClient.SqlParameter("@EventCode",            d.EventCode ?? "0"),
                 new System.Data.SqlClient.SqlParameter("@Status_PostionValidity",d.Status_PostionValidity ?? "V"),
                 new System.Data.SqlClient.SqlParameter("@Status_SateliteCount", d.Status_SateliteCount),

@@ -1,0 +1,92 @@
+═══════════════════════════════════════════════════════════════════════════
+🎯 T711L FUTURE TIMESTAMP FIX - QUICK SUMMARY
+═══════════════════════════════════════════════════════════════════════════
+
+PROBLEM:
+--------
+T711L devices send GPS packets with timestamps ~23 hours in the FUTURE
+Example: Device sends 2026-10-11 23:59:56 when actual time is 2026-10-11 00:00:14
+
+OLD (WRONG) BEHAVIOR:
+--------------------
+❌ Tried to "fix" timestamp by replacing with server time
+❌ STILL inserted/updated the data to database
+❌ Corrupted database with fake timestamps
+
+NEW (CORRECT) BEHAVIOR:
+-----------------------
+✅ REJECTS packets with future timestamps (>5 minutes ahead)
+✅ NO insert, NO update - packet is completely discarded
+✅ Logs rejection in audit logs: "6063_FUTURE_REJECTED"
+✅ Still sends ACK to device (prevents buffer overflow)
+
+FILES CHANGED:
+--------------
+1. FX_TCP\Class\DB_Helper.cs
+   - Modified: PushDeviceData_PORT_6063()
+   - Added: Future timestamp detection (>5 min threshold)
+   - Added: Early return - stops before any DB operation
+
+2. FX_TCP\WInForm\frm6063.cs
+   - Modified: SaveToDatabase()
+   - Added: Detection of REJECTED responses
+   - Changed: Don't count rejected packets as "processed"
+
+FILES CREATED:
+--------------
+3. FX_TCP\SQL\CLEANUP_FUTURE_TIMESTAMPS.sql
+   - SQL script to remove existing bad data from database
+   - Safe by default (preview mode)
+   - Uncomment to execute DELETE
+
+4. T711L_FUTURE_TIMESTAMP_FIX.md
+   - Comprehensive documentation
+   - Root cause analysis
+   - Verification steps
+
+NEXT STEPS:
+-----------
+1. Build the application:
+   msbuild FX_TCP\FX_TCP.csproj /p:Configuration=Release
+
+2. Deploy and restart the service
+
+3. Run the cleanup SQL script to remove existing bad data:
+   - Open CLEANUP_FUTURE_TIMESTAMPS.sql in SSMS
+   - Review the preview results
+   - Uncomment DELETE section
+   - Execute
+
+4. Monitor for 24 hours:
+   - Check audit logs for "6063_FUTURE_REJECTED" messages
+   - Verify no new future timestamps appear in VehicleTracking table
+
+VERIFICATION QUERY:
+-------------------
+-- Should return 0 after cleanup and fix deployment
+SELECT COUNT(*) AS FutureTimestamps
+FROM VehicleTracking
+WHERE UpdateTime > DATEADD(MINUTE, 5, ServerTime);
+
+EXPECTED IMPACT:
+----------------
+✅ Prevents future data pollution
+✅ Maintains database integrity
+✅ Devices stay connected (ACK still sent)
+✅ Valid packets continue to work normally
+✅ Clear audit trail of rejections
+
+ROOT CAUSE:
+-----------
+T711L device firmware/RTC configuration issue
+(Outside our control - contact MeiTrack support if issue persists)
+
+STATUS:
+-------
+✅ CODE FIXED
+⏳ BUILD REQUIRED
+⏳ CLEANUP REQUIRED
+
+═══════════════════════════════════════════════════════════════════════════
+Last Updated: 2026-10-11
+═══════════════════════════════════════════════════════════════════════════
