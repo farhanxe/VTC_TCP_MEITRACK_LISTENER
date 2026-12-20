@@ -26,6 +26,24 @@ namespace FX_TCP
         List<string> _names = new List<string>();
         private Socket _serverSocket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
 
+        // ── Write queue (async pattern like frm6063/frm6066) ───────────────────
+        private readonly System.Collections.Concurrent.ConcurrentQueue<DB_Helper_Data> _writeQueue
+            = new System.Collections.Concurrent.ConcurrentQueue<DB_Helper_Data>();
+        private System.Threading.Thread _writerThread;
+        private volatile bool _writerRunning = false;
+        private int _batchSize = 50;
+
+        // ── Counters (Interlocked for thread safety) ───────────────────────────
+        private long _totalReceived = 0;
+        private long _totalProcessed = 0;
+        private long _totalDbErrors = 0;
+        private long _totalParseErrors = 0;
+        private long _prevReceived = 0;
+
+        // ── System metrics ─────────────────────────────────────────────────────
+        private System.DateTime _startTime = System.DateTime.Now;
+        private long _lastDbMs = 0;
+
 
         public bool CheckValue(int number)
         {
@@ -83,6 +101,13 @@ namespace FX_TCP
 
         private void frm6062_Load(object sender, EventArgs e)
         {
+            // Server already started by ServerBootstrapper - skip initialization
+            if (_serverSocket != null && _serverSocket.IsBound)
+            {
+                return;
+            }
+
+            // Fallback: manual startup if not bootstrapped
             try
             {
                 SetupServer();
@@ -92,6 +117,90 @@ namespace FX_TCP
                 #region AuditLog
                 AuditLog.auditLog(ex.Message, "3");
                 #endregion
+            }
+        }
+
+        // ── Headless server startup (called by ServerBootstrapper) ─────────────
+        /// <summary>
+        /// Starts TCP server WITHOUT requiring form to be shown.
+        /// Called by ServerBootstrapper before UI loads.
+        /// </summary>
+        public void StartServerWithoutUI()
+        {
+            _startTime = System.DateTime.Now;
+            StartWriterThread();
+            SetupServer();
+            AuditLog.auditLog($"Port 6062 TCP server listening (headless startup)", "BOOTSTRAP_6062");
+        }
+
+        // ══════════════════════════════════════════════════════════════════════
+        //  BACKGROUND DB WRITER THREAD (modernized like frm6063/frm6066)
+        // ══════════════════════════════════════════════════════════════════════
+        private void StartWriterThread()
+        {
+            _writerRunning = true;
+            _writerThread = new System.Threading.Thread(WriterLoop)
+            {
+                IsBackground = true,
+                Name = "Port6062-DBWriter",
+                Priority = System.Threading.ThreadPriority.BelowNormal
+            };
+            _writerThread.Start();
+        }
+
+        private void WriterLoop()
+        {
+            while (_writerRunning)
+            {
+                try
+                {
+                    int processed = 0;
+                    // Drain up to _batchSize items per cycle
+                    while (processed < _batchSize && _writeQueue.TryDequeue(out DB_Helper_Data data))
+                    {
+                        SaveToDatabase(data);
+                        processed++;
+                    }
+
+                    // If queue empty, sleep briefly
+                    if (processed == 0)
+                        System.Threading.Thread.Sleep(100);
+                }
+                catch (Exception ex)
+                {
+                    AuditLog.auditLog(ex.Message, "WRITER_LOOP_ERR_6062");
+                    System.Threading.Thread.Sleep(500);
+                }
+            }
+        }
+
+        private void SaveToDatabase(DB_Helper_Data d)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                using (var dbHelper = new DB_Helper())
+                {
+                    string response = dbHelper.PushDeviceData_PORT_6062(d);
+                    sw.Stop();
+                    System.Threading.Interlocked.Exchange(ref _lastDbMs, sw.ElapsedMilliseconds);
+
+                    // Only log errors (success logging disabled for performance)
+                    if (response.StartsWith("Exception"))
+                    {
+                        AuditLog.auditLog("[DB-EXCEPTION] " + response, "6062_DB_ERR");
+                    }
+
+                    System.Threading.Interlocked.Increment(ref _totalProcessed);
+                }
+            }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                System.Threading.Interlocked.Increment(ref _totalDbErrors);
+                AuditLog.auditLog(d.GpsIMEINumber, 
+                    "DB ERROR: " + ex.Message + " | Stack: " + ex.StackTrace, 
+                    "6062_DB_ERR");
             }
         }
 
@@ -114,12 +223,15 @@ namespace FX_TCP
                     IsLiveMode = false;
                 }
 
+                // Safe UI update (may not exist during headless startup)
+                if (lblMsg != null && this.IsHandleCreated)
+                {
+                    lblMsg.Text = "Setting up server . . .";
+                }
 
-
-
-                lblMsg.Text = "Setting up server . . .";
+                _serverSocket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                 _serverSocket.Bind(new IPEndPoint(IPAddress.Any, PORT_No));//6062//5353
-                _serverSocket.Listen(1);
+                _serverSocket.Listen(500);  // Increased from 1 to 500 (match 6063/6066)
                 _serverSocket.BeginAccept(new AsyncCallback(AppceptCallback), null);
             }
             catch (Exception ex)

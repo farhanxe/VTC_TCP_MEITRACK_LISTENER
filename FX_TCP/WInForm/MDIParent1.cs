@@ -74,10 +74,8 @@ namespace FX_TCP
             this.Text = "FX TCP  |  Vehicle Tracking Server  |  v" + ver +
                         "  |  Started: " + DateTime.Now.ToString("yyyy-MM-dd  HH:mm:ss");
 
-            // Auto-open all child forms
-            t366ToolStripMenuItem_Click(null, null);
-            t711LToolStripMenuItem_Click(null, null);
-            vt200LToolStripMenuItem_Click(null, null);
+            // Show pre-started server forms (created by ServerBootstrapper)
+            ServerBootstrapper.ShowServerForms(this);
         }
 
         // ── CPU / MEM polling ─────────────────────────────────────────────────
@@ -112,18 +110,10 @@ namespace FX_TCP
         {
             try
             {
-                // CRITICAL FIX: No sleep or blocking operations on UI thread!
+                // Update UI with background worker results (no blocking code here!)
                 dynamic result = e.Result;
                 int pct = result.CpuPercent;
                 long memMb = result.MemoryMb;
-
-                cpuUsages_ProgressBar.Value = Math.Min(pct, 100);
-                cpuUsages_ProgressBar.ForeColor = pct > 80 ? Color.OrangeRed
-                                                : pct > 50 ? Color.Orange
-                                                : Color.LimeGreen;
-                lblCPU_Usages.Text      = "CPU: " + pct + " %";
-                lblCPU_Usages.ForeColor = cpuUsages_ProgressBar.ForeColor;
-
 
                 cpuUsages_ProgressBar.Value = Math.Min(pct, 100);
                 cpuUsages_ProgressBar.ForeColor = pct > 80 ? Color.OrangeRed
@@ -143,25 +133,37 @@ namespace FX_TCP
         private void t366ToolStripMenuItem_Click(object sender, EventArgs e)
         {
             AuditLog.auditLog("frm6062", "1");
-            var frm = new frm6062();
-            frm.MdiParent = this;
-            frm.Show();
+            var frm = ServerBootstrapper.GetServer6062();
+            if (frm != null && !frm.IsDisposed)
+            {
+                if (frm.MdiParent == null) frm.MdiParent = this;
+                frm.Show();
+                frm.BringToFront();
+            }
         }
 
         private void t711LToolStripMenuItem_Click(object sender, EventArgs e)
         {
             AuditLog.auditLog("frm6063", "1");
-            var frm = new frm6063();
-            frm.MdiParent = this;
-            frm.Show();
+            var frm = ServerBootstrapper.GetServer6063();
+            if (frm != null && !frm.IsDisposed)
+            {
+                if (frm.MdiParent == null) frm.MdiParent = this;
+                frm.Show();
+                frm.BringToFront();
+            }
         }
 
         private void vt200LToolStripMenuItem_Click(object sender, EventArgs e)
         {
             AuditLog.auditLog("frm6066", "1");
-            var frm = new frm6066();
-            frm.MdiParent = this;
-            frm.Show();
+            var frm = ServerBootstrapper.GetServer6066();
+            if (frm != null && !frm.IsDisposed)
+            {
+                if (frm.MdiParent == null) frm.MdiParent = this;
+                frm.Show();
+                frm.BringToFront();
+            }
         }
 
         // ── Auto restart ──────────────────────────────────────────────────────

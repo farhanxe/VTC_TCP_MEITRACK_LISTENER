@@ -123,6 +123,7 @@
     <Compile Include="Class\CommonClass.cs" />
     <Compile Include="Class\DB_Helper.cs" />
     <Compile Include="Class\PublicClass.cs" />
+    <Compile Include="Class\ServerBootstrapper.cs" />
     <Compile Include="Class\VT-1\HEX_Spliter.cs" />
     <Compile Include="Report_GetAccessibleEventList_InDateRange_Result.cs">
       <DependentUpon>VTS_Model.tt</DependentUpon>

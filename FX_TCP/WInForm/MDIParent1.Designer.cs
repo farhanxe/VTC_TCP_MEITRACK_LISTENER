@@ -108,7 +108,7 @@ namespace FX_TCP
 
             // ── timers ────────────────────────────────────────────────────────
             this.timer1.Enabled  = true;
-            this.timer1.Interval = 2000;
+            this.timer1.Interval = 5000;  // Reduced from 2s to 5s (less frequent CPU polling)
             this.timer1.Tick    += new System.EventHandler(this.timer1_Tick);
 
             this.backgroundWorker1.DoWork             += new System.ComponentModel.DoWorkEventHandler(this.backgroundWorker1_DoWork);

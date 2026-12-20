@@ -93,6 +93,25 @@ namespace FX_TCP
         // ── Form Load ──────────────────────────────────────────────────────────
         private void frm6063_Load(object sender, EventArgs e)
         {
+            // Server already started by ServerBootstrapper - only update UI
+            if (_serverSocket != null)
+            {
+                try
+                {
+                    UpdateModeBadge();
+                    timerUI.Start();
+                    AppendLog(string.Format(
+                        "Server started on port {0}  |  Dedup={1}s  BatchSize={2}",
+                        _portNo, _dedupSeconds, _batchSize), LogLevel.Info);
+                }
+                catch (Exception ex)
+                {
+                    AuditLog.auditLog(ex.Message, "frm6063_Load_UI");
+                }
+                return;
+            }
+
+            // Fallback: manual startup if not bootstrapped
             _startTime = DateTime.Now;
             try { _cpuCounter = new PerformanceCounter("Processor", "% Processor Time", "_Total"); }
             catch { }
@@ -113,6 +132,25 @@ namespace FX_TCP
                 SetStatusError("FATAL: " + ex.Message);
                 AppendLog("FATAL: " + ex.Message, LogLevel.Error);
             }
+        }
+
+        // ── Headless server startup (called by ServerBootstrapper) ─────────────
+        /// <summary>
+        /// Starts TCP server WITHOUT requiring form to be shown.
+        /// Called by ServerBootstrapper before UI loads.
+        /// </summary>
+        public void StartServerWithoutUI()
+        {
+            _startTime = DateTime.Now;
+            try { _cpuCounter = new PerformanceCounter("Processor", "% Processor Time", "_Total"); }
+            catch { }
+            
+            LoadConfig();
+            StartWriterThread();
+            SetupServer();
+            
+            // Don't call UI methods (UpdateModeBadge, AppendLog) - no UI yet!
+            AuditLog.auditLog($"Port 6063 TCP server listening (headless startup)", "BOOTSTRAP_6063");
         }
 
         // ── Load settings ──────────────────────────────────────────────────────
@@ -243,7 +281,8 @@ namespace FX_TCP
                 return false;  // first packet from this IMEI
 
             // Window expired → save
-            if ((d.UpdateTime - last.LastSaved).TotalSeconds > _dedupSeconds)
+            // Use Math.Abs to handle out-of-order buffered packet arrivals
+            if (Math.Abs((d.UpdateTime - last.LastSaved).TotalSeconds) > _dedupSeconds)
                 return false;
 
             // Engine status changed → save

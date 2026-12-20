@@ -189,16 +189,31 @@ namespace FX_TCP
         // ─────────────────────────────────────────────────────────────────────
         public string PushDeviceData_PORT_6063(DB_Helper_Data new_data)
         {
-            // ⚠️⚠️⚠️ TIMESTAMP CHECK COMPLETELY REMOVED ⚠️⚠️⚠️
-            // We need data to flow NOW - will add back later with correct threshold
+            // ═══════════════════════════════════════════════════════════════════
+            // ⚠️ BUFFERED PACKET HANDLING FIX
+            // ═══════════════════════════════════════════════════════════════════
+            // T711L devices buffer packets when signal is lost, then replay them.
+            // These packets have OLD timestamps but are VALID historical data.
+            // We MUST store them in DeviceData (historical log) even if they
+            // don't update VehicleTracking (latest state).
+            // ═══════════════════════════════════════════════════════════════════
             
             DateTime serverNow = DateTime.Now;
-            
-            // Handle devices with past dates (> 7 days old)
             TimeSpan timeDrift = new_data.UpdateTime - serverNow;
+            
+            // ── REJECT: Future timestamps (device clock wrong) ──
+            if (timeDrift.TotalMinutes > 5)
+            {
+                AuditLog.auditLog(new_data.GpsIMEINumber,
+                    string.Format("⛔ REJECTED FUTURE: DeviceTime={0}, ServerTime={1}, Drift={2:F1}min",
+                        new_data.UpdateTime, serverNow, timeDrift.TotalMinutes),
+                    "6063_FUTURE_REJECTED");
+                return "REJECTED: Future timestamp";
+            }
+            
+            // ── FIX: Very old dates (> 7 days) - likely device reset ──
             if (timeDrift.TotalDays < -7)
             {
-                // Keep HH:mm:ss from device, use today's date from server
                 DateTime fixed_time = new DateTime(
                     serverNow.Year, serverNow.Month, serverNow.Day,
                     new_data.UpdateTime.Hour,
@@ -228,11 +243,13 @@ namespace FX_TCP
 
                 if (old_data == null)
                 {
+                    // ── First packet ever for this device ──
                     sql  = "EXEC dbo.T711L_Insert_Insert " + T711L_InsertParamNames();
                     prms = T711L_InsertParams(new_data);
                 }
                 else if (new_data.UpdateTime > old_data.UpdateTime)
                 {
+                    // ── NEWER packet: Update VehicleTracking + Insert DeviceData ──
                     bool moved = distanceInKmBetweenEarthCoordinates(
                         old_data.Latitude, old_data.Longitude,
                         new_data.Latitude, new_data.Longitude)
@@ -243,6 +260,9 @@ namespace FX_TCP
                 }
                 else
                 {
+                    // ── OLDER/EQUAL packet: Insert ONLY into DeviceData (buffered replay) ──
+                    // This is a buffered packet with old timestamp - it's valid historical data!
+                    // We store it in DeviceData but DON'T update VehicleTracking (keep latest state)
                     sql  = "EXEC dbo.T711L__Insert " + T711L_HeartbeatParamNames();
                     prms = T711L_HeartbeatParams(old_data.PK_Vehicle, new_data);
                 }
